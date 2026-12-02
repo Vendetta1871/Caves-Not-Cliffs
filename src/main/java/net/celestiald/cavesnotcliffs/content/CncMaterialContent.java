@@ -13,6 +13,7 @@ import net.minecraft.block.properties.PropertyEnum;
 import net.minecraft.block.state.BlockStateContainer;
 import net.minecraft.block.state.IBlockState;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
+import net.minecraft.client.renderer.block.statemap.StateMap;
 import net.minecraft.creativetab.CreativeTabs;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -20,6 +21,7 @@ import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemSlab;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.IStringSerializable;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.ModelRegistryEvent;
 import net.minecraftforge.client.model.ModelLoader;
@@ -228,6 +230,28 @@ public final class CncMaterialContent {
             setResistance(CncBlockProperties.legacyResistance(6.0F));
             setHarvestLevel("pickaxe", 0);
         }
+
+        // BlockWall's VARIANT (cobblestone/mossy) means nothing here: keep every state, item
+        // and drop on meta 0, which is the only one with a model.
+        @Override
+        public void getSubBlocks(CreativeTabs tab, NonNullList<ItemStack> items) {
+            items.add(new ItemStack(this));
+        }
+
+        @Override
+        public IBlockState getStateFromMeta(int meta) {
+            return getDefaultState();
+        }
+
+        @Override
+        public int getMetaFromState(IBlockState state) {
+            return 0;
+        }
+
+        @Override
+        public int damageDropped(IBlockState state) {
+            return 0;
+        }
     }
 
     private static class MaterialSlab extends BlockSlab {
@@ -337,6 +361,8 @@ public final class CncMaterialContent {
                         shapeName + "_stairs");
                 registerItemModel(Item.getItemFromBlock(block(shapeName + "_wall")),
                         shapeName + "_wall");
+                ModelLoader.setCustomStateMapper(block(shapeName + "_wall"),
+                        new StateMap.Builder().ignore(BlockWall.VARIANT).build());
             }
         }
 
