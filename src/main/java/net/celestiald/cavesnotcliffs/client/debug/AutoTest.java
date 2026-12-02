@@ -1,9 +1,12 @@
 package net.celestiald.cavesnotcliffs.client.debug;
 
 import net.celestiald.cavesnotcliffs.CavesNotCliffs;
+import net.celestiald.cavebiomes.api.WorldHeightAPI;
 import net.celestiald.cavesnotcliffs.client.MojangAssets;
 import net.celestiald.cavesnotcliffs.entity.EntityAxolotl;
 import net.celestiald.cavesnotcliffs.entity.EntityBee;
+import net.celestiald.cavesnotcliffs.world.CavesNotCliffsFiniteWorldType;
+import net.celestiald.cavesnotcliffs.world.CavesNotCliffsWorldType;
 import net.celestiald.cavesnotcliffs.worldgen.v118.NativeNoise;
 import net.minecraft.block.Block;
 import net.minecraft.client.Minecraft;
@@ -35,14 +38,17 @@ import org.apache.logging.log4j.Logger;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Development autotest, inert unless {@code CNC_AUTOTEST} is set. Opens a Caves Not Cliffs
  * creative world (or joins {@code CNC_AUTOTEST_SERVER=host:port}, where the player must be op),
  * drives it through commands and world reads, and saves screenshots to {@code run/screenshots}:
  * <ul>
- *     <li>the v2 world contract: 384 blocks tall, the native or Java noise sampler in use</li>
- *     <li>deepslate under Y=0 and 1.18 biomes active around the spawn</li>
+ *     <li>the v2 world contract: a Default world wrapped into the mod's finite type, Y=-64..320,
+ *     the native or Java noise sampler in use</li>
+ *     <li>deepslate under Y=0, the mod's cave and mountain biomes around the spawn</li>
  *     <li>building above the old 1.12 height limit: a deepslate block at Y=300, screenshotted</li>
  *     <li>a museum row of the mod's blocks (dripstone, powder snow, campfire, deepslate iron
  *     and gold ore) placed and read back above the clouds</li>
@@ -69,6 +75,7 @@ public final class AutoTest {
     private static int failures;
     private static int caveX = Integer.MIN_VALUE;
     private static int caveZ;
+    private static int arrivedAt = -1;
 
     private AutoTest() {
     }
@@ -129,9 +136,15 @@ public final class AutoTest {
                     mc.displayGuiScreen(new GuiConnecting(mc.currentScreen, mc,
                             new ServerData("cnc_autotest", SERVER, false)));
                 } else {
+                    // A plain Default world, as a player creates it: the mod wraps new
+                    // Overworlds into its own finite world type.
                     WorldSettings settings = new WorldSettings(seed(), GameType.CREATIVE,
-                            false, false, WorldType.parseWorldType(CavesNotCliffs.MODID));
+                            false, false, WorldType.DEFAULT);
                     settings.enableCommands();
+                    // A fresh world every run: an old save would ignore the seed and keep
+                    // whatever earlier runs built.
+                    mc.getSaveLoader().flushCache();
+                    mc.getSaveLoader().deleteWorldDirectory("cnc_autotest");
                     mc.launchIntegratedServer("cnc_autotest", "cnc_autotest", settings);
                 }
                 buildScript();
@@ -162,6 +175,14 @@ public final class AutoTest {
             // command feedback would cover the screenshots; frames render after this
             mc.ingameGUI.getChatGUI().clearChatMessages(false);
 
+            // Creative flight drops whenever the player touches the ground; without it the
+            // player falls from the Y=302 vantage points, and the axolotl tank at Y=299 ends up
+            // more than 128 blocks away, where it despawns at once.
+            if (!mc.player.capabilities.isFlying) {
+                mc.player.capabilities.isFlying = true;
+                mc.player.sendPlayerAbilities();
+            }
+
             Step current = STEPS.get(step);
             if (++stepTicks < current.delay) {
                 return;
@@ -191,6 +212,37 @@ public final class AutoTest {
         }
     }
 
+    /**
+     * Commands go through chat and a busy server (a fresh world generating) runs them seconds
+     * later, so checks wait for what they look for, up to {@code limit} ticks.
+     */
+    private static boolean settled(int tick, int limit, boolean condition) {
+        return condition || tick >= limit;
+    }
+
+    /** True once the player has stood at the spot for {@code ticks} ticks, so frames are rendered. */
+    private static boolean arrived(Minecraft mc, int tick, double x, double y, double z, int ticks) {
+        if (mc.player.getDistanceSq(x, y, z) > 1.0D) {
+            arrivedAt = -1;
+            return tick >= 1200;
+        }
+        if (arrivedAt < 0) {
+            arrivedAt = tick;
+        }
+        return tick - arrivedAt >= ticks;
+    }
+
+    private static boolean chunksAroundOriginLoaded(Minecraft mc) {
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                if (mc.world.getChunkFromChunkCoords(x, z).isEmpty()) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private static void command(Minecraft mc, String command) {
         mc.player.sendChatMessage(command);
     }
@@ -218,15 +270,26 @@ public final class AutoTest {
             command(mc, "/gamerule doDaylightCycle false");
             command(mc, "/gamerule doMobSpawning false");
             command(mc, "/weather clear 100000");
+            // every check below reads around X=0 Z=0, which may lie outside the view
+            // distance from the world spawn
+            command(mc, "/tp @p 0 200 0");
             return true;
         });
 
-        step("world contract", 20, (mc, t) -> {
-            log("world type {}", mc.world.getWorldInfo().getTerrainType().getName());
-            check(CavesNotCliffs.MODID.equals(mc.world.getWorldInfo().getTerrainType().getName()),
-                    "the world uses the cavesnotcliffs world type");
-            log("world height {}", mc.world.getActualHeight());
-            check(mc.world.getActualHeight() == 384, "the world is 384 blocks tall");
+        step("world contract", 0, (mc, t) -> {
+            if (!settled(t, 1200, Math.abs(mc.player.posX - 0.5D) < 1.0D
+                    && Math.abs(mc.player.posZ - 0.5D) < 1.0D && chunksAroundOriginLoaded(mc))) {
+                return false;
+            }
+            WorldType type = mc.world.getWorldInfo().getTerrainType();
+            log("world type {}", type.getName());
+            check(type instanceof CavesNotCliffsFiniteWorldType,
+                    "the Default world is wrapped into the mod's finite world type");
+            log("world height {}..{}", WorldHeightAPI.getMinY(), WorldHeightAPI.getMaxY());
+            check(WorldHeightAPI.usesExtendedHeight(mc.world)
+                            && WorldHeightAPI.getMinY() == CavesNotCliffsWorldType.MIN_HEIGHT
+                            && WorldHeightAPI.getMaxY() == CavesNotCliffsWorldType.MAX_HEIGHT,
+                    "the world spans Y=-64..320, 384 blocks");
             log("noise sampler: {}", NativeNoise.status());
             return true;
         });
@@ -244,16 +307,22 @@ public final class AutoTest {
             }
             log("deepslate at Y=-58 in {}/25 columns", deepslate);
             check(deepslate >= 15, "deepslate lies under Y=0");
-            int modded = 0;
-            for (int x = 0; x <= 512; x += 64) {
-                ResourceLocation biome = Biome.REGISTRY
-                        .getNameForObject(mc.world.getBiome(new BlockPos(x, 80, x)));
-                if (biome != null && CavesNotCliffs.MODID.equals(biome.getResourceDomain())) {
-                    modded++;
+            // 1.18 surface biomes project onto their vanilla peers; the mod's own biomes are
+            // the cave biomes underground and the mountain biomes up high.
+            Set<ResourceLocation> found = new TreeSet<ResourceLocation>();
+            for (int x = -1024; x <= 1024; x += 128) {
+                for (int z = -1024; z <= 1024; z += 128) {
+                    for (int y : new int[] {-20, 150}) {
+                        ResourceLocation biome = Biome.REGISTRY
+                                .getNameForObject(mc.world.getBiome(new BlockPos(x, y, z)));
+                        if (biome != null && CavesNotCliffs.MODID.equals(biome.getResourceDomain())) {
+                            found.add(biome);
+                        }
+                    }
                 }
-                log("biome at {}: {}", x, biome);
             }
-            check(modded > 0, "1.18 biomes are active around the spawn");
+            log("mod biomes around the spawn: {}", found);
+            check(!found.isEmpty(), "1.18 cave and mountain biomes are active around the spawn");
             return true;
         });
 
@@ -261,12 +330,18 @@ public final class AutoTest {
             command(mc, "/setblock 0 300 0 cavesnotcliffs:deepslate");
             return true;
         });
-        step("check above the old limit", 20, (mc, t) -> {
+        step("check above the old limit", 0, (mc, t) -> {
+            if (!settled(t, 600, isBlock(mc, 0, 300, 0, "deepslate"))) {
+                return false;
+            }
             check(isBlock(mc, 0, 300, 0, "deepslate"), "blocks place at Y=300, above 256");
-            command(mc, "/tp @p 0 302 6 0 5");
+            command(mc, "/tp @p 0 302 6 180 30");
             return true;
         });
-        step("above screenshot", 40, (mc, t) -> {
+        step("above screenshot", 0, (mc, t) -> {
+            if (!arrived(mc, t, 0.5D, 302.0D, 6.5D, 40)) {
+                return false;
+            }
             screenshot(mc, "above_256");
             return true;
         });
@@ -278,10 +353,13 @@ public final class AutoTest {
             command(mc, "/setblock 0 300 0 cavesnotcliffs:campfire");
             command(mc, "/setblock 1 300 0 cavesnotcliffs:deepslate_iron_ore");
             command(mc, "/setblock 2 300 0 cavesnotcliffs:deepslate_gold_ore");
-            command(mc, "/tp @p 0 302 8 0 8");
+            command(mc, "/tp @p 0 302 8 180 25");
             return true;
         });
-        step("check museum", 30, (mc, t) -> {
+        step("check museum", 0, (mc, t) -> {
+            if (!settled(t, 600, isBlock(mc, 2, 300, 0, "deepslate_gold_ore"))) {
+                return false;
+            }
             check(isBlock(mc, -2, 300, 0, "pointed_dripstone"), "pointed dripstone placed");
             check(isBlock(mc, -1, 300, 0, "powder_snow"), "powder snow placed");
             check(isBlock(mc, 0, 300, 0, "campfire"), "campfire placed");
@@ -289,19 +367,28 @@ public final class AutoTest {
             check(isBlock(mc, 2, 300, 0, "deepslate_gold_ore"), "deepslate gold ore placed");
             return true;
         });
-        step("museum screenshot", 30, (mc, t) -> {
+        step("museum screenshot", 0, (mc, t) -> {
+            if (!arrived(mc, t, 0.5D, 302.0D, 8.5D, 30)) {
+                return false;
+            }
             screenshot(mc, "museum");
             return true;
         });
 
         step("mobs", 0, (mc, t) -> {
+            // the axolotl gets a sealed glass tank of water: in the open air it dries out
+            command(mc, "/fill 4 298 1 8 302 5 minecraft:glass 0 hollow");
+            command(mc, "/fill 5 299 2 7 301 4 minecraft:water");
             command(mc, "/summon cavesnotcliffs:bee 0 301 3");
-            command(mc, "/summon cavesnotcliffs:axolotl 2 300 3");
+            command(mc, "/summon cavesnotcliffs:axolotl 6 299.5 3");
             return true;
         });
-        step("check mobs", 60, (mc, t) -> {
+        step("check mobs", 20, (mc, t) -> {
             int bees = mc.world.getEntities(EntityBee.EntityCustom.class, e -> true).size();
             int axolotls = mc.world.getEntities(EntityAxolotl.EntityCustom.class, e -> true).size();
+            if (!settled(t, 600, bees >= 1 && axolotls >= 1)) {
+                return false;
+            }
             log("client-side mobs: {} bees, {} axolotls", bees, axolotls);
             check(bees >= 1, "the bee spawned and renders");
             check(axolotls >= 1, "the axolotl spawned and renders");
