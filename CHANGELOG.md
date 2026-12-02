@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.7
 
 - Mojang's textures and sounds are no longer shipped inside the mod (issue #23). The client now
   needs [AssetMover](https://modrinth.com/mod/assetmover) 3.0.1 or newer, which copies the 666
