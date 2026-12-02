@@ -1,6 +1,7 @@
 package net.celestiald.cavesnotcliffs.client.debug;
 
 import net.celestiald.cavesnotcliffs.CavesNotCliffs;
+import net.celestiald.cavesnotcliffs.client.MojangAssets;
 import net.celestiald.cavesnotcliffs.entity.EntityAxolotl;
 import net.celestiald.cavesnotcliffs.entity.EntityBee;
 import net.celestiald.cavesnotcliffs.worldgen.v118.NativeNoise;
@@ -9,7 +10,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.multiplayer.GuiConnecting;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.renderer.block.model.IBakedModel;
 import net.minecraft.client.tutorial.TutorialSteps;
+import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.util.NonNullList;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.ScreenShotHelper;
 import net.minecraft.util.math.BlockPos;
@@ -26,6 +32,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,6 +47,8 @@ import java.util.List;
  *     <li>a museum row of the mod's blocks (dripstone, powder snow, campfire, deepslate iron
  *     and gold ore) placed and read back above the clouds</li>
  *     <li>bee and axolotl summoned and ticked client-side, then a deepslate cave view</li>
+ *     <li>every creative stack of the mod's items resolves to a model, not the missing one</li>
+ *     <li>every Mojang asset AssetMover fetches (mojang-assets.tsv) resolves as a resource</li>
  * </ul>
  * Every step logs with the {@code [CNC-autotest]} prefix and a failed check exits with code 1;
  * {@code CNC_AUTOTEST_SEED} picks the seed (default 118), {@code CNC_AUTOTEST_STAY} keeps the
@@ -111,6 +120,10 @@ public final class AutoTest {
                 mc.gameSettings.pauseOnLostFocus = false;
                 mc.gameSettings.tutorialStep = TutorialSteps.NONE;
                 mc.getTutorial().setStep(TutorialSteps.NONE);
+                // Joining builds a VBO per render section on the client thread before the first
+                // keep-alive; 12 chunks x 24 sections of a 384-tall world outlast the 15 s
+                // timeout on slow GL paths (headless gamescope), so the test views 6 chunks.
+                mc.gameSettings.renderDistanceChunks = 6;
                 if (SERVER != null) {
                     log("joining {}", SERVER);
                     mc.displayGuiScreen(new GuiConnecting(mc.currentScreen, mc,
@@ -322,6 +335,46 @@ public final class AutoTest {
             if (caveX != Integer.MIN_VALUE) {
                 screenshot(mc, "deepslate_cave");
             }
+            return true;
+        });
+
+        step("item models", 0, (mc, t) -> {
+            IBakedModel missing = mc.getRenderItem().getItemModelMesher().getModelManager()
+                    .getMissingModel();
+            List<String> broken = new ArrayList<String>();
+            int checked = 0;
+            for (Item item : Item.REGISTRY) {
+                ResourceLocation id = Item.REGISTRY.getNameForObject(item);
+                if (id == null || !CavesNotCliffs.MODID.equals(id.getResourceDomain())) {
+                    continue;
+                }
+                NonNullList<ItemStack> stacks = NonNullList.create();
+                item.getSubItems(CreativeTabs.SEARCH, stacks);
+                for (ItemStack stack : stacks) {
+                    checked++;
+                    if (mc.getRenderItem().getItemModelWithOverrides(stack, null, null) == missing) {
+                        broken.add(id.getResourcePath() + "@" + stack.getMetadata());
+                    }
+                }
+            }
+            log("item models: {} creative stacks checked, missing: {}", checked, broken);
+            check(broken.isEmpty(), "every creative item of the mod has a model");
+            return true;
+        });
+
+        step("mojang assets", 0, (mc, t) -> {
+            List<String> missing = new ArrayList<String>();
+            MojangAssets.Manifest manifest = MojangAssets.read();
+            for (String[] asset : manifest.assets) {
+                String[] path = asset[1].split("/", 3);
+                try {
+                    mc.getResourceManager().getResource(new ResourceLocation(path[1], path[2])).close();
+                } catch (IOException absent) {
+                    missing.add(asset[1]);
+                }
+            }
+            log("mojang assets: {} listed, missing: {}", manifest.assets.size(), missing);
+            check(missing.isEmpty(), "AssetMover supplied every Mojang asset of the mod");
             return true;
         });
 

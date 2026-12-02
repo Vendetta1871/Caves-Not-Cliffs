@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Mojang's textures and sounds are no longer shipped inside the mod (issue #23). The client now
+  needs [AssetMover](https://modrinth.com/mod/assetmover) 3.0.1 or newer, which copies the 666
+  unmodified Minecraft 1.18.2 files the mod uses from your own launcher files, or downloads
+  them from Mojang once, on the first launch. Dedicated servers do not need it.
+- Fix the four deepslate walls (cobbled, polished, brick, tile) showing a second, untextured
+  copy in the creative inventory and JEI: the vanilla wall's unused mossy variant no longer
+  exists for them, and walls placed from such an item turn back into the normal wall
+  (issue #23).
+
 ## 2.0.6
 
 - Require CaveBiomesAPI 1.1.5 or newer.

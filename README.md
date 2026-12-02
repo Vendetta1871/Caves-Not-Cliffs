@@ -79,6 +79,15 @@ the 1.12 biome layers put them, so their explored land and new chunks keep match
 `moddedBiomes.upgradeExistingWorlds=true` to switch such a world to the 1.18 fit; new chunks then
 use it, and borders with already explored modded biomes show seams.
 
+## Requirements
+
+- Minecraft 1.12.2 with Forge 14.23.5.2860 or newer
+- [CaveBiomesAPI](https://github.com/Vendetta1871/CaveBiomesAPI) 1.1.5 or newer
+- A Mixin runtime: MixinBootstrap or MixinBooter (built into Cleanroom)
+- On the client, [AssetMover](https://modrinth.com/mod/assetmover) 3.0.1 or newer: the mod does
+  not ship Mojang's textures and sounds, and AssetMover takes the Minecraft 1.18.2 ones from your
+  launcher files or downloads them from Mojang on the first launch
+
 ## Known limitations
 
 - Schema-2 worlds retain only Minecraft 1.12's mineshaft, village, stronghold, temple,

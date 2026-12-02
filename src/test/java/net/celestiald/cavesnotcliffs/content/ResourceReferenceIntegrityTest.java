@@ -24,9 +24,10 @@ import static org.junit.Assert.assertTrue;
 public class ResourceReferenceIntegrityTest {
     @Test
     public void everyLocalModelTextureAndSoundReferenceResolves() throws Exception {
-        URL resource = getClass().getClassLoader().getResource("assets/cavesnotcliffs");
+        // The mod's own resource root: sounds.json is the mod's, never one of Mojang's files.
+        URL resource = getClass().getClassLoader().getResource("assets/cavesnotcliffs/sounds.json");
         assertNotNull(resource);
-        Path root = Paths.get(resource.toURI());
+        Path root = Paths.get(resource.toURI()).getParent();
         List<String> errors = new ArrayList<>();
 
         for (Path state : jsonFiles(root.resolve("blockstates"))) {
@@ -148,7 +149,10 @@ public class ResourceReferenceIntegrityTest {
 
     private static void require(Path root, Path source, String reference,
             Path target, List<String> errors) {
-        if (!Files.isRegularFile(target)) {
+        // Mojang's own files come from another classpath root (fetched like AssetMover does).
+        String resource = "assets/cavesnotcliffs/" + root.relativize(target).toString().replace('\\', '/');
+        if (!Files.isRegularFile(target)
+                && ResourceReferenceIntegrityTest.class.getClassLoader().getResource(resource) == null) {
             errors.add(root.relativize(source) + " references " + reference
                     + " but " + root.relativize(target) + " does not exist");
         }

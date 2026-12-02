@@ -1,5 +1,20 @@
 # Asset sources
 
+## How Mojang assets reach the game
+
+Unmodified Mojang assets are not distributed in this repository or in the mod jar. Every such
+file (textures, animation metadata, sounds and a few model templates, 666 in total) is listed in
+`src/main/resources/net/celestiald/cavesnotcliffs/client/mojang-assets.tsv` with its SHA-1, its path in the
+Java 1.18.2 client or the 1.18 asset index, and its path in the resource pack. On the client,
+[AssetMover](https://github.com/CleanroomMC/AssetMover) copies them at launch from the player's
+own Minecraft 1.18.2 launcher files, or downloads them from Mojang, checked against Mojang's
+hashes, into its hidden resource pack (`.minecraft/assetmover`). The build fetches the same files
+the same way for its tests, and `verifyReleaseJar` refuses a jar that contains any of them.
+
+What remains in the jar is the mod's own work: models, blockstates, sound definitions and
+textures that are not byte-identical to a Mojang file. The sections below record where each
+backported asset comes from and how its models and definitions were adapted.
+
 The blue-ice texture is the unmodified Java 1.18.2 client asset at
 `assets/minecraft/textures/block/blue_ice.png`, renamed only to Java 1.12.2's `blocks`
 texture directory. Its cube model and nine-packed-ice recipe preserve the canonical peer.
@@ -50,8 +65,8 @@ Waterlogged amethyst companions are hidden block-only storage states. Their tran
 references the animated `minecraft:blocks/water_still` texture supplied by the required Java
 1.12.2 runtime and applies the runtime biome-water tint; no copied water texture is distributed.
 
-Minecraft assets remain the property of Mojang Studios. They are included only as required
-backport resources and are not covered by this project's source-code license.
+Minecraft assets remain the property of Mojang Studios. They are fetched from Mojang at launch
+(see above), not redistributed, and are not covered by this project's source-code license.
 
 The powder-snow block and bucket textures, plus all powder-snow block and bucket sounds, are
 unmodified Minecraft 1.18.2 assets from Mojang's official client and asset-index artifacts:

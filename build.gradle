@@ -66,6 +66,7 @@ repositories {
     maven { url = 'https://cursemaven.com' }
     maven { url = 'https://jitpack.io' }
     maven { url = 'https://repo.spongepowered.org/maven' }
+    maven { url = 'https://maven.cleanroommc.com' }
     mavenCentral()
 }
 
@@ -92,6 +93,13 @@ dependencies {
     // 0.7.11 build dependency, which rejects mixins production accepts (e.g. missing client-only
     // injection targets on a dedicated server, overwrites of members another mod's AT widened).
     devMixinRuntime('org.spongepowered:mixin:0.8.4') { transitive = false }
+
+    // Client-side runtime mod that fetches the Mojang assets listed in mojang-assets.tsv instead
+    // of shipping them (see client/MojangAssets). Deobfuscated like CaveBiomesAPI, which also
+    // puts its coremod on the runClient classpath. Not bundled.
+    deobfCompile('com.cleanroommc:assetmover:3.0.1') {
+        transitive = false
+    }
 
     testCompile 'junit:junit:4.13.2'
 }
@@ -230,6 +238,84 @@ def forbiddenMcpFields = [
     'WATER_BUCKET'
 ] as Set
 
+// Unmodified Mojang assets are not shipped: AssetMover fetches the files listed in
+// mojang-assets.tsv at launch (client/MojangAssets). Tests read the full resource set, so this
+// task fetches the same files from the same client (and its asset objects) onto the test
+// classpath, checked against the listed SHA-1s. Downloads are cached in the Gradle user home.
+def mojangAssetListPath = 'net/celestiald/cavesnotcliffs/client/mojang-assets.tsv'
+def mojangAssetList = file("src/main/resources/${mojangAssetListPath}")
+def mojangAssetsDir = file("${buildDir}/mojang-assets")
+def mojangCache = new File(gradle.gradleUserHomeDir, 'caches/cavesnotcliffs/mojang')
+def readMojangAssets = {
+    def list = [assets: []]
+    mojangAssetList.eachLine('UTF-8') { line ->
+        if (line.isEmpty() || line.startsWith('#')) {
+            return
+        }
+        def columns = line.split('\t')
+        if (columns[0] == 'version' || columns[0] == 'client') {
+            list[columns[0]] = columns[1]
+        } else {
+            list.assets << [sha1: columns[0], source: columns[1], destination: columns[2]]
+        }
+    }
+    return list
+}
+def sha1Hex = { byte[] bytes ->
+    java.security.MessageDigest.getInstance('SHA-1').digest(bytes).encodeHex().toString()
+}
+def downloadVerified = { String url, File target, String sha1 ->
+    if (target.isFile() && sha1Hex(target.bytes) == sha1) {
+        return target
+    }
+    target.parentFile.mkdirs()
+    def connection = new URL(url).openConnection()
+    connection.connectTimeout = 30000
+    connection.readTimeout = 60000
+    byte[] bytes = connection.inputStream.withStream { it.bytes }
+    if (sha1Hex(bytes) != sha1) {
+        throw new GradleException("${url} does not match SHA-1 ${sha1}")
+    }
+    target.bytes = bytes
+    return target
+}
+
+task fetchMojangAssets {
+    group = 'build'
+    description = 'Fetches the Mojang assets AssetMover supplies at runtime onto the test classpath.'
+    inputs.file mojangAssetList
+    outputs.dir mojangAssetsDir
+    doLast {
+        def list = readMojangAssets()
+        File client = downloadVerified(
+            "https://piston-data.mojang.com/v1/objects/${list.client}/client.jar",
+            new File(mojangCache, "client-${list.version}.jar"), list.client)
+        project.delete(mojangAssetsDir)
+        def zip = new java.util.zip.ZipFile(client)
+        try {
+            list.assets.each { asset ->
+                def entry = zip.getEntry(asset.source)
+                byte[] bytes = entry == null ? null : zip.getInputStream(entry).withStream { it.bytes }
+                if (bytes == null || sha1Hex(bytes) != asset.sha1) {
+                    // Not in the jar: an asset-index object (sounds), addressed by its hash.
+                    String prefix = asset.sha1.substring(0, 2)
+                    bytes = downloadVerified(
+                        "https://resources.download.minecraft.net/${prefix}/${asset.sha1}",
+                        new File(mojangCache, "objects/${prefix}/${asset.sha1}"), asset.sha1).bytes
+                }
+                File target = new File(mojangAssetsDir, asset.destination)
+                target.parentFile.mkdirs()
+                target.bytes = bytes
+            }
+        } finally {
+            zip.close()
+        }
+    }
+}
+// First on the classpath, as AssetMover's pack sits above vanilla: the minecraft: overrides win.
+sourceSets.test.runtimeClasspath = files(mojangAssetsDir) { builtBy fetchMojangAssets } +
+    sourceSets.test.runtimeClasspath
+
 task verifyReleaseJar(dependsOn: reobfJar) {
     group = 'verification'
     description = 'Checks that the production jar is reobfuscated and contains valid release metadata.'
@@ -347,6 +433,14 @@ task verifyReleaseJar(dependsOn: reobfJar) {
             if (zip.getEntry('assets/minecraft/blockstates/cauldron.json') == null) {
                 throw new GradleException('Production jar is missing the vanilla cauldron blockstate override')
             }
+            if (zip.getEntry(mojangAssetListPath) == null) {
+                throw new GradleException("Production jar is missing ${mojangAssetListPath}")
+            }
+            def shippedMojangAssets = readMojangAssets().assets.findAll { zip.getEntry(it.destination) != null }
+            if (!shippedMojangAssets.isEmpty()) {
+                throw new GradleException('Production jar ships Mojang assets AssetMover is meant to fetch:\n'
+                    + shippedMojangAssets*.destination.join('\n'))
+            }
             if (manifest.mainAttributes.getValue('ForceLoadAsMod') != 'true') {
                 throw new GradleException('Production manifest does not force the coremod jar to also load as a mod')
             }
@@ -357,6 +451,9 @@ task verifyReleaseJar(dependsOn: reobfJar) {
             }
             if (!metadata[0].dependencies.contains("required-after:forge@[${releaseForgeFloor},)".toString())) {
                 throw new GradleException("mcmod.info does not require Forge ${releaseForgeFloor}")
+            }
+            if (!metadata[0].dependencies.any { it.startsWith('required-client:assetmover@') }) {
+                throw new GradleException('mcmod.info does not declare AssetMover as a required client mod')
             }
             if (!metadata[0].dependencies.any { it.startsWith('required-after:cavebiomesapi@') }) {
                 throw new GradleException('mcmod.info does not declare CaveBiomesAPI as a required runtime mod')
