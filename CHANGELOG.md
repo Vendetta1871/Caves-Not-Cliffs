@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.8
+
+This is the final update: Caves Not Cliffs is no longer maintained. Please move to
+[Caves & Cliffs Backport](https://www.curseforge.com/minecraft/mc-mods/caves-cliffs-backport)
+(with [Backport Core](https://www.curseforge.com/minecraft/mc-mods/backport-core)), which matches
+1.18.2 terrain just as closely, generates chunks several times faster and backports more of 1.17
+and 1.18. Existing worlds cannot be converted to it; keep 2.0.8 for them.
+
+- Fix dedicated servers crashing on start (`NoClassDefFoundError:
+  net/celestiald/cavesnotcliffs/client/NoiseThreaderErrorScreen`): the NoiseThreader check made
+  the server load a client-only class.
+- Require CaveBiomesAPI 1.1.6 or newer, which fixes the same crash in the API.
+
 ## 2.0.7
 
 - Mojang's textures and sounds are no longer shipped inside the mod (issue #23). The client now

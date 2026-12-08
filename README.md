@@ -14,6 +14,29 @@
 [curseforge-badge]: https://raw.githubusercontent.com/Vendetta1871/Caves-Not-Cliffs/main/docs/badges/curseforge.svg
 [curseforge]: https://www.curseforge.com/minecraft/mc-mods/caves-not-cliffs-backport
 
+> [!IMPORTANT]
+> **Caves Not Cliffs is no longer maintained. 2.0.8 is its final update.**
+>
+> Please move to **[Caves & Cliffs Backport](https://www.curseforge.com/minecraft/mc-mods/caves-cliffs-backport)**
+> (it needs [Backport Core](https://www.curseforge.com/minecraft/mc-mods/backport-core)). It does what
+> this mod set out to do, and does it better:
+>
+> - **The same 1.18.2 terrain.** On the same seeds both mods match vanilla 1.18.2 block for block
+>   (99.9% of terrain blocks, surface heights exact), and its ores, glow lichen, mineshafts and
+>   dungeons come closer to vanilla.
+> - **Much faster.** In our tests it generated new chunks 8 to 13 times faster, and a dedicated
+>   server started in 10 seconds instead of about a minute.
+> - **More of 1.17 and 1.18**, such as goats and glow squid, which this mod never
+>   backported.
+> - **Part of a larger family.** Its sibling mods backport every update from 1.13 to 26.x
+>   (bees are in [Buzzy Bees Backport](https://www.curseforge.com/minecraft/mc-mods/buzzy-bees-backport)),
+>   and they are actively developed.
+>
+> The two mods use different block ids, so an existing Caves Not Cliffs world cannot be moved to
+> Caves & Cliffs Backport without losing this mod's blocks. Keep 2.0.8 for worlds you already play
+> in and start new worlds with Caves & Cliffs Backport. 2.0.8 fixes dedicated servers crashing on
+> start; there will be no further fixes. Thank you for playing!
+
 Caves Not Cliffs 2.0 backports Java 1.18.2 Overworld terrain and its represented Caves & Cliffs
 content to Minecraft 1.12.2.
 
@@ -82,7 +105,7 @@ use it, and borders with already explored modded biomes show seams.
 ## Requirements
 
 - Minecraft 1.12.2 with Forge 14.23.5.2860 or newer
-- [CaveBiomesAPI](https://github.com/Vendetta1871/CaveBiomesAPI) 1.1.5 or newer
+- [CaveBiomesAPI](https://github.com/Vendetta1871/CaveBiomesAPI) 1.1.6 or newer
 - A Mixin runtime: MixinBootstrap or MixinBooter (built into Cleanroom)
 - On the client, [AssetMover](https://modrinth.com/mod/assetmover) 3.0.1 or newer: the mod does
   not ship Mojang's textures and sounds, and AssetMover takes the Minecraft 1.18.2 ones from your
