@@ -42,7 +42,7 @@ public final class NoiseThreaderConflict {
             return;
         }
         if (FMLCommonHandler.instance().getSide() == Side.CLIENT) {
-            throw new NoiseThreaderErrorScreen();
+            NoiseThreaderErrorScreen.raise();
         }
         throw new LoaderException(TITLE + ". " + String.join(" ", messageLines()));
     }
